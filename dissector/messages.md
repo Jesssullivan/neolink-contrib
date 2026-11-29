@@ -3474,6 +3474,24 @@ Message have zero to two payloads.
     </body>
     ```
 
+  - Fields, as `neolink_core` reads them: `smartTrack` is on 1 or off 0.
+    `smartTrackType` is the comma separated classes tracked. `detectType`
+    lists the classes the camera detects. The Baichuan client in reolink_aio
+    reads `smartTrackMode` as the method: 2 digital, 3 digital first, 4 pan
+    and tilt first. It reads the two delays as seconds before the camera
+    returns. Its capability check is bit 7 of `aitype` in the `<Support>` item.
+    None of this is checked against a capture here.
+
+- 300: `<AiCfg>` (write)
+
+  - Client: Standard header and channel extension. The payload is the whole
+    `<AiCfg>` body from message 299 with only the changed fields edited.
+
+  - Camera: a 200 reply.
+
+  - Source: the Baichuan client in reolink_aio (`SetAiCfg`, MIT licence) sends
+    message 300 this way. No capture of this write is recorded in these notes.
+
 - 438: `<FloodlightTask>` (read)
 
   - Camera

@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use Md5Trunc::*;
 
 mod abilityinfo;
+mod aicfg;
 mod alarm;
 mod battery;
 mod connection;
@@ -39,7 +40,7 @@ mod stream;
 mod stream_info;
 mod support;
 mod talk;
-#[cfg(feature = "test-util")]
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
 mod time;
 mod uid;
