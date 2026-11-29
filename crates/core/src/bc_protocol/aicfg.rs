@@ -2,9 +2,15 @@
 //!
 //! Message 299 reads `AiCfg` and message 300 writes it back. The read is in
 //! the dissector notes. The write id and the order (read, change the wanted
-//! fields, send the whole body back) are REPORTED by the Baichuan client in
-//! reolink_aio. Neither has been run against a camera for this crate, so every
-//! claim here about how a real camera answers is unproven.
+//! fields, send the whole body back) are REPORTED by reolink_aio, the
+//! Baichuan client by starkillerOG, under the MIT licence. Neither write has
+//! been run against a camera for this crate, so every claim here about how
+//! a real camera answers a write is unproven.
+//!
+//! A write goes out only as the body a read gave, with only `smartTrack`
+//! and `smartTrackType` changed, on the session's own channel, and only
+//! when the camera reports a tracking ability. The read after it must equal
+//! the body sent in every field the camera does not own.
 use super::{BcCamera, Error, Result};
 use crate::bc::{model::*, xml::*};
 
@@ -61,12 +67,19 @@ impl BcCamera {
         }
     }
 
-    /// Write the [`AiCfg`] xml. Send back what [`BcCamera::get_ai_cfg`] read,
-    /// with only the wanted fields changed.
+    /// Write the [`AiCfg`] xml. Only [`BcCamera::set_ai_tracking`] calls it,
+    /// with the body a read gave and only the wanted fields changed. A body
+    /// for another channel than the session's, or for none, is refused.
     ///
     /// The camera must answer 200. A camera that sends no answer makes this
     /// wait until the caller's own timeout.
-    pub async fn set_ai_cfg(&self, cfg: AiCfg) -> Result<()> {
+    pub(crate) async fn set_ai_cfg(&self, cfg: AiCfg) -> Result<()> {
+        if cfg.channel_id != Some(self.channel_id) {
+            return Err(Error::AiCfgChannelMismatch {
+                sent: cfg.channel_id,
+                session: self.channel_id,
+            });
+        }
         let connection = self.get_connection();
         let msg_num = self.new_message_num();
         let mut sub_set = connection.subscribe(MSG_ID_SET_AI_CFG, msg_num).await?;
@@ -110,16 +123,30 @@ impl BcCamera {
     /// classes it tracks, such as `["people"]` or `["people", "vehicle"]`.
     ///
     /// This reads the config, changes `smartTrack` and, when given,
-    /// `smartTrackType`, writes the whole body back and reads it again. It
-    /// returns the config read after the write, so the caller can check that
-    /// the camera holds what was asked. A class that the camera's `detectType`
-    /// does not list is refused before anything is written.
+    /// `smartTrackType`, writes the whole body back and reads it again.
+    ///
+    /// | Refused before any write | Error |
+    /// |---|---|
+    /// | no `smartTrack` field | [`Error::AiTrackingUnsupported`] |
+    /// | `smartTrackModeAbility` absent or zero | [`Error::AiTrackingUnsupported`] |
+    /// | a class the camera's `detectType` does not list | [`Error::Other`] |
+    ///
+    /// The read after the write must equal the body sent in every field
+    /// but the read-only ones, `smartTrackModeAbility`, `detectType` and
+    /// `cryDetectAbility`. Any other difference is
+    /// [`Error::AiCfgReadBackDrift`], naming the first field. On success it
+    /// returns that read.
     pub async fn set_ai_tracking(&self, on: bool, track_types: Option<&[&str]>) -> Result<AiCfg> {
         let mut cfg = self.get_ai_cfg().await?;
         if cfg.smart_track.is_none() {
-            return Err(Error::Other(
-                "The camera's AiCfg has no smartTrack field, so it has no auto tracking to switch",
-            ));
+            return Err(Error::AiTrackingUnsupported {
+                why: "no smartTrack",
+            });
+        }
+        if matches!(cfg.smart_track_mode_ability, None | Some(0)) {
+            return Err(Error::AiTrackingUnsupported {
+                why: "no smartTrackModeAbility",
+            });
         }
         if let Some(types) = track_types {
             if types.is_empty() {
@@ -134,9 +161,45 @@ impl BcCamera {
             cfg.smart_track_type = Some(types.join(","));
         }
         cfg.smart_track = Some(u8::from(on));
-        self.set_ai_cfg(cfg).await?;
-        self.get_ai_cfg().await
+        self.set_ai_cfg(cfg.clone()).await?;
+        let back = self.get_ai_cfg().await?;
+        if let Some(field) = drift(&cfg, &back) {
+            return Err(Error::AiCfgReadBackDrift { field });
+        }
+        Ok(back)
     }
+}
+
+/// The first field the camera owns in which `back` differs from `sent`, or
+/// `None`. The read-only fields are left out.
+pub(crate) fn drift(sent: &AiCfg, back: &AiCfg) -> Option<&'static str> {
+    let fields: [(&'static str, bool); 9] = [
+        ("version", sent.version == back.version),
+        ("channelId", sent.channel_id == back.channel_id),
+        ("smartTrack", sent.smart_track == back.smart_track),
+        (
+            "smartTrackMode",
+            sent.smart_track_mode == back.smart_track_mode,
+        ),
+        (
+            "smartTrackType",
+            sent.smart_track_type == back.smart_track_type,
+        ),
+        ("smartTrackPt", sent.smart_track_pt == back.smart_track_pt),
+        (
+            "smartTrackObjectStopDelay",
+            sent.smart_track_object_stop_delay == back.smart_track_object_stop_delay,
+        ),
+        (
+            "smartTrackObjectDisappearDelay",
+            sent.smart_track_object_disappear_delay == back.smart_track_object_disappear_delay,
+        ),
+        (
+            "cryDetectLevel",
+            sent.cry_detect_level == back.cry_detect_level,
+        ),
+    ];
+    fields.iter().find(|(_, same)| !same).map(|(name, _)| *name)
 }
 
 #[cfg(test)]
@@ -182,10 +245,33 @@ mod tests {
         }
     }
 
+    /// What the fake camera does with a write it answers 200.
+    #[derive(Clone, Copy)]
+    enum Keep {
+        /// Stores the body.
+        Body,
+        /// Stores nothing: a camera that ignores the write.
+        Nothing,
+        /// Stores the body with `smartTrackMode` changed.
+        ModeToo,
+    }
+
     /// A camera that stores the last AiCfg written and answers reads with it.
     async fn camera(
         start: Option<AiCfg>,
         write_code: u16,
+    ) -> (
+        FakeCamera,
+        Arc<Mutex<Option<AiCfg>>>,
+        Arc<Mutex<Vec<AiCfg>>>,
+    ) {
+        camera_with(start, write_code, Keep::Body).await
+    }
+
+    async fn camera_with(
+        start: Option<AiCfg>,
+        write_code: u16,
+        keep: Keep,
     ) -> (
         FakeCamera,
         Arc<Mutex<Option<AiCfg>>>,
@@ -210,7 +296,15 @@ mod tests {
                 {
                     w.lock().unwrap().push(cfg.clone());
                     if write_code == 200 {
-                        *h.lock().unwrap() = Some(cfg.clone());
+                        match keep {
+                            Keep::Body => *h.lock().unwrap() = Some(cfg.clone()),
+                            Keep::Nothing => {}
+                            Keep::ModeToo => {
+                                let mut c = cfg.clone();
+                                c.smart_track_mode = Some(9);
+                                *h.lock().unwrap() = Some(c);
+                            }
+                        }
                     }
                 }
                 vec![answer(req, write_code, None)]
@@ -296,15 +390,135 @@ mod tests {
         cfg.smart_track = None;
         let (fake, _, writes) = camera(Some(cfg), 200).await;
         let err = fake.camera.set_ai_tracking(true, None).await.unwrap_err();
-        assert!(matches!(err, Error::Other(_)));
+        assert!(matches!(err, Error::AiTrackingUnsupported { .. }));
         assert!(writes.lock().unwrap().is_empty());
+    }
+
+    /// The pan and tilt camera's body from a bench read, values only.
+    fn pt_read() -> AiCfg {
+        AiCfg {
+            smart_track_mode: Some(1),
+            smart_track_mode_ability: Some(1),
+            ..sample()
+        }
+    }
+
+    /// The fixed camera's body from a bench read, values only.
+    fn fixed_read() -> AiCfg {
+        AiCfg {
+            smart_track_mode_ability: Some(0),
+            ..sample()
+        }
+    }
+
+    #[tokio::test]
+    async fn set_ai_tracking_refuses_a_camera_with_no_tracking_ability() {
+        for cfg in [
+            fixed_read(),
+            AiCfg {
+                smart_track_mode_ability: None,
+                ..sample()
+            },
+        ] {
+            let (fake, _, writes) = camera(Some(cfg), 200).await;
+            for on in [true, false] {
+                let err = fake.camera.set_ai_tracking(on, None).await.unwrap_err();
+                assert!(
+                    matches!(err, Error::AiTrackingUnsupported { .. }),
+                    "{:?}",
+                    err
+                );
+            }
+            assert!(writes.lock().unwrap().is_empty(), "nothing written");
+        }
+    }
+
+    #[tokio::test]
+    async fn set_ai_tracking_on_the_pt_body_changes_only_smart_track() {
+        let (fake, _, writes) = camera(Some(pt_read()), 200).await;
+        let back = fake.camera.set_ai_tracking(true, None).await.unwrap();
+        let sent = writes.lock().unwrap()[0].clone();
+        assert_eq!(
+            sent,
+            AiCfg {
+                smart_track: Some(1),
+                ..pt_read()
+            }
+        );
+        assert_eq!(back, sent);
+    }
+
+    #[tokio::test]
+    async fn a_write_the_camera_ignores_is_a_drift() {
+        let (fake, _, _) = camera_with(Some(pt_read()), 200, Keep::Nothing).await;
+        let err = fake.camera.set_ai_tracking(true, None).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::AiCfgReadBackDrift {
+                    field: "smartTrack"
+                }
+            ),
+            "{:?}",
+            err
+        );
+    }
+
+    #[tokio::test]
+    async fn a_read_back_with_another_field_changed_is_a_drift() {
+        let (fake, _, _) = camera_with(Some(pt_read()), 200, Keep::ModeToo).await;
+        let err = fake.camera.set_ai_tracking(true, None).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                Error::AiCfgReadBackDrift {
+                    field: "smartTrackMode"
+                }
+            ),
+            "{:?}",
+            err
+        );
+    }
+
+    #[test]
+    fn drift_leaves_out_the_read_only_fields() {
+        let mut back = pt_read();
+        back.smart_track_mode_ability = Some(14);
+        back.detect_type = Some("people".to_string());
+        back.cry_detect_ability = Some("1".to_string());
+        assert_eq!(drift(&pt_read(), &back), None);
+        back.smart_track_type = Some("vehicle".to_string());
+        assert_eq!(drift(&pt_read(), &back), Some("smartTrackType"));
+    }
+
+    #[tokio::test]
+    async fn set_ai_cfg_refuses_another_channel_or_none() {
+        let (fake, _, writes) = camera(Some(sample()), 200).await;
+        for channel in [Some(1), None] {
+            let cfg = AiCfg {
+                channel_id: channel,
+                ..sample()
+            };
+            let err = fake.camera.set_ai_cfg(cfg).await.unwrap_err();
+            assert!(
+                matches!(err, Error::AiCfgChannelMismatch { .. }),
+                "{:?}",
+                err
+            );
+        }
+        assert!(writes.lock().unwrap().is_empty());
+        assert!(fake.received_ids().is_empty(), "nothing sent");
     }
 
     #[tokio::test]
     async fn set_ai_cfg_refused_by_the_camera_is_an_error() {
         let (fake, held, _) = camera(Some(sample()), 400).await;
         let err = fake.camera.set_ai_tracking(true, None).await.unwrap_err();
-        assert!(matches!(err, Error::UnintelligibleReply { .. }));
+        assert!(
+            matches!(err, Error::UnintelligibleReply { .. }),
+            "{:?}",
+            err
+        );
         assert_eq!(held.lock().unwrap().clone(), Some(sample()));
     }
 }

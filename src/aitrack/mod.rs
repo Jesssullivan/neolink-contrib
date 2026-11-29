@@ -7,7 +7,8 @@
 /// # Usage
 ///
 /// ```bash
-/// # Read the support flag and the AI config
+/// # Read the support flag and the AI config, waiting at most 10 seconds
+/// # for each answer (--timeout to change it)
 /// neolink aitrack --config=config.toml CameraName
 /// # Switch tracking on for people
 /// neolink aitrack --config=config.toml CameraName on --type people
@@ -28,16 +29,46 @@ fn to_xml<T: serde::Serialize>(value: &T) -> String {
     buf
 }
 
+/// Wait at most `secs` for `fut`.
+async fn within<T>(
+    secs: u64,
+    what: &str,
+    fut: impl std::future::Future<Output = Result<T>>,
+) -> Result<T> {
+    tokio::time::timeout(std::time::Duration::from_secs(secs), fut)
+        .await
+        .map_err(|_| {
+            anyhow::anyhow!("The camera did not answer {} within {} seconds", what, secs)
+        })?
+}
+
 /// Entry point for the aitrack subcommand
 ///
-/// Opt is the command line options
+/// Opt is the command line options. A switch prints the body read before
+/// the write and the body read after it, each on a line of its own.
 pub(crate) async fn main(opt: Opt, reactor: NeoReactor) -> Result<()> {
     let camera = reactor.get(&opt.camera).await?;
+    let secs = opt.timeout_secs;
 
     if let Some(on) = opt.on {
+        let before = within(
+            secs,
+            "the AiCfg read",
+            camera.run_task(|cam| {
+                Box::pin(async move {
+                    cam.get_ai_cfg()
+                        .await
+                        .context("Unable to get the camera's AiCfg xml")
+                })
+            }),
+        )
+        .await?;
+        println!("before: {}", to_xml(&before));
         let types = opt.track_types.clone();
-        let cfg = camera
-            .run_task(|cam| {
+        let cfg = within(
+            secs,
+            "the AiCfg write",
+            camera.run_task(|cam| {
                 let types = types.clone();
                 Box::pin(async move {
                     let refs: Option<Vec<&str>> = types
@@ -47,9 +78,10 @@ pub(crate) async fn main(opt: Opt, reactor: NeoReactor) -> Result<()> {
                         .await
                         .context("Unable to set the camera's auto tracking")
                 })
-            })
-            .await?;
-        println!("{}", to_xml(&cfg));
+            }),
+        )
+        .await?;
+        println!("after: {}", to_xml(&cfg));
         if cfg.tracking_on() != on {
             anyhow::bail!(
                 "The camera accepted the write but reads back smartTrack {:?}",
@@ -57,15 +89,18 @@ pub(crate) async fn main(opt: Opt, reactor: NeoReactor) -> Result<()> {
             );
         }
     } else {
-        let support = camera
-            .run_task(|cam| {
+        let support = within(
+            secs,
+            "the Support read",
+            camera.run_task(|cam| {
                 Box::pin(async move {
                     cam.get_support()
                         .await
                         .context("Unable to get the camera's Support xml")
                 })
-            })
-            .await?;
+            }),
+        )
+        .await?;
         for item in &support.items {
             println!(
                 "support chnID={} aitype={} auto_track_bit={} autoPt={}",
@@ -81,15 +116,18 @@ pub(crate) async fn main(opt: Opt, reactor: NeoReactor) -> Result<()> {
                     .unwrap_or_else(|| "absent".to_string()),
             );
         }
-        let cfg = camera
-            .run_task(|cam| {
+        let cfg = within(
+            secs,
+            "the AiCfg read",
+            camera.run_task(|cam| {
                 Box::pin(async move {
                     cam.get_ai_cfg()
                         .await
                         .context("Unable to get the camera's AiCfg xml")
                 })
-            })
-            .await?;
+            }),
+        )
+        .await?;
         println!("{}", to_xml(&cfg));
     }
 
@@ -110,6 +148,7 @@ mod tests {
                 assert_eq!(a.camera, "Yard");
                 assert_eq!(a.on, None);
                 assert_eq!(a.track_types, None);
+                assert_eq!(a.timeout_secs, 10);
             }
             other => panic!("expected the aitrack subcommand, got {:?}", other),
         }
@@ -136,6 +175,24 @@ mod tests {
                     Some(vec!["people".to_string(), "vehicle".to_string()])
                 );
             }
+            other => panic!("expected the aitrack subcommand, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn aitrack_takes_a_timeout() {
+        let opt = Opt::try_parse_from([
+            "neolink",
+            "aitrack",
+            "--config",
+            "n.toml",
+            "Yard",
+            "--timeout",
+            "3",
+        ])
+        .expect("aitrack parses");
+        match opt.cmd {
+            Some(Command::Aitrack(a)) => assert_eq!(a.timeout_secs, 3),
             other => panic!("expected the aitrack subcommand, got {:?}", other),
         }
     }

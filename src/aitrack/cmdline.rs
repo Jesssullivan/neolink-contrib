@@ -24,4 +24,7 @@ pub struct Opt {
     /// Only with on or off
     #[arg(long = "type", value_delimiter = ',', requires = "on|off")]
     pub track_types: Option<Vec<String>>,
+    /// Seconds to wait for each camera answer before giving up
+    #[arg(long = "timeout", default_value_t = 10)]
+    pub timeout_secs: u64,
 }

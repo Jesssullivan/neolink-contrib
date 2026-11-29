@@ -1089,9 +1089,10 @@ pub struct StartZoomFocus {
 ///
 /// Read with message 299 and written back whole with message 300. The field
 /// names come from the dissector sample in `dissector/messages.md`. The write
-/// id and the read, change and write back order follow the Baichuan client in
-/// reolink_aio, which sends the body it read with only the changed fields
-/// edited. No write has been captured on a camera for this crate.
+/// id and the read, change and write back order follow reolink_aio, the
+/// Baichuan client by starkillerOG, under the MIT licence, which sends the
+/// body it read with only the changed fields edited. No write has been
+/// captured on a camera for this crate.
 ///
 /// Every field is optional and kept in the order of the sample, so a camera
 /// that leaves one out reads cleanly and a write sends back what was read.
