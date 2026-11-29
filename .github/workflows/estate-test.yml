@@ -155,6 +155,29 @@ jobs:
           --require-test siren::tests::siren_subcommand_parses
           --require-test siren::tests::siren_subcommand_needs_a_camera
 
+      # The camera's own auto tracking: message 299 reads AiCfg, message 300
+      # writes it back whole, and the aitrack subcommand reads or switches it.
+      # Each test is named, so a change that renames, gates or ignores one
+      # fails the job.
+      - name: ai_tracking_tests_ran
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 .github/estate-test/cargo_test_summary.py cargo-test.log
+          --require-test bc::xml::test_ai_cfg_sample
+          --require-test bc::xml::test_ai_cfg_round_trip_keeps_order_and_fields
+          --require-test bc::xml::test_ai_cfg_missing_fields_parse
+          --require-test bc::xml::test_support_item_auto_track_bit
+          --require-test bc_protocol::aicfg::tests::get_ai_cfg_reads_message_299
+          --require-test bc_protocol::aicfg::tests::get_ai_cfg_on_a_camera_without_it_is_unavailable
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_reads_writes_300_and_reads_back
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_off_keeps_the_track_type
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_class_the_camera_does_not_detect
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_config_without_smart_track
+          --require-test bc_protocol::aicfg::tests::set_ai_cfg_refused_by_the_camera_is_an_error
+          --require-test aitrack::tests::aitrack_subcommand_reads_by_default
+          --require-test aitrack::tests::aitrack_subcommand_switches_with_types
+          --require-test aitrack::tests::aitrack_type_needs_on_or_off
+
   actionlint:
     name: actionlint
     runs-on: ubuntu-24.04

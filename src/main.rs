@@ -36,6 +36,7 @@ use log::*;
 use std::fs;
 use validator::Validate;
 
+mod aitrack;
 mod battery;
 mod cmdline;
 mod common;
@@ -120,6 +121,9 @@ async fn main() -> Result<()> {
         }
         Some(Command::Pir(opts)) => {
             pir::main(opts, neo_reactor.clone()).await?;
+        }
+        Some(Command::Aitrack(opts)) => {
+            aitrack::main(opts, neo_reactor.clone()).await?;
         }
         Some(Command::Ptz(opts)) => {
             ptz::main(opts, neo_reactor.clone()).await?;
