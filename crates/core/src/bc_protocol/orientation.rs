@@ -302,8 +302,11 @@ mod tests {
     /// kept in `writes`.
     struct Isp {
         cam: FakeCamera,
-        writes: Arc<Mutex<Vec<(Option<XmlNode>, Option<XmlNode>)>>>,
+        writes: Writes,
     }
+
+    /// The `VideoInput` and `InputAdvanceCfg` of each message 25.
+    type Writes = Arc<Mutex<Vec<(Option<XmlNode>, Option<XmlNode>)>>>;
 
     async fn isp(abilities: &[&str], mirror: u8, flip: u8, set_code: u16) -> Isp {
         let state = Arc::new(Mutex::new((mirror, flip)));
@@ -405,16 +408,25 @@ mod tests {
         let text = String::from_utf8(bytes).expect("utf-8");
         assert!(
             text.contains(r#"<InputAdvanceCfg version="1.1">"#),
-            "{text}"
+            "{}",
+            text
         );
-        assert!(text.contains("<mirror>1</mirror><flip>0</flip>"), "{text}");
-        assert!(text.contains("<shutterLevel>1/30</shutterLevel>"), "{text}");
+        assert!(
+            text.contains("<mirror>1</mirror><flip>0</flip>"),
+            "{}",
+            text
+        );
+        assert!(
+            text.contains("<shutterLevel>1/30</shutterLevel>"),
+            "{}",
+            text
+        );
         let again = parse(&text);
         assert_eq!(again.video_input, xml.video_input);
         assert_eq!(again.input_advance_cfg, xml.input_advance_cfg);
         let video_at = text.find("<VideoInput").unwrap();
         let cfg_at = text.find("<InputAdvanceCfg").unwrap();
-        assert!(video_at < cfg_at, "VideoInput must come first: {text}");
+        assert!(video_at < cfg_at, "VideoInput must come first: {}", text);
     }
 
     /// The same through the wire codec, header and all.
@@ -443,11 +455,11 @@ mod tests {
                 })),
             }),
         };
-        let bytes = msg
+        let wire = msg
             .serialize(vec![], &EncryptionProtocol::BCEncrypt)
             .expect("serializes");
         let context = BcContext::new_with_encryption(EncryptionProtocol::BCEncrypt);
-        let back = Bc::deserialize(&context, &mut bytes::BytesMut::from(bytes.as_slice()))
+        let back = Bc::deserialize(&context, &mut bytes::BytesMut::from(wire.as_slice()))
             .expect("deserializes");
         assert_eq!(back.meta.msg_id, MSG_ID_SET_VIDEO_INPUT);
         match back.body {
@@ -458,7 +470,7 @@ mod tests {
                 assert_eq!(back_xml.video_input, xml.video_input);
                 assert_eq!(back_xml.input_advance_cfg, xml.input_advance_cfg);
             }
-            other => panic!("expected an XML payload, got {other:?}"),
+            other => panic!("expected an XML payload, got {:?}", other),
         }
     }
 
@@ -549,7 +561,7 @@ mod tests {
             Err(Error::CameraServiceUnavailable { id, code: 400 }) => {
                 assert_eq!(id, MSG_ID_SET_VIDEO_INPUT)
             }
-            other => panic!("expected a 400 refusal, got {other:?}"),
+            other => panic!("expected a 400 refusal, got {:?}", other),
         }
         let read = cam.cam.camera.get_orientation().await.expect("reads");
         assert_eq!(read.rotation(), Some(0));
