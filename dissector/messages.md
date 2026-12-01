@@ -3493,6 +3493,11 @@ Message have zero to two payloads.
   - Source: reolink_aio, the Baichuan client by starkillerOG, under the MIT
     licence. Its `SetAiCfg` sends message 300 this way. No capture of this write is recorded in these notes.
 
+  - Unproven: which field switches tracking on a given firmware is unproven
+    until a bench capture. `neolink_core` writes `smartTrack`. reolink_aio
+    reports that older firmware uses `smartTrackMode` 0 and 1 as the switch.
+    An off is proven only by a camera that stops moving, not by a read back.
+
 - 438: `<FloodlightTask>` (read)
 
   - Camera

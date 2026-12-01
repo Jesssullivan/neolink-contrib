@@ -248,7 +248,8 @@ pub enum Error {
     JoinError(#[from] std::sync::Arc<tokio::task::JoinError>),
 
     /// The camera's AiCfg gives no auto tracking to switch: no `smartTrack`
-    /// field, or a `smartTrackModeAbility` that is absent or zero
+    /// field, or a `smartTrackModeAbility` that is absent or zero on an on,
+    /// or on an off with `smartTrack` already 0
     #[error("The camera has no auto tracking to switch: {why}")]
     AiTrackingUnsupported {
         /// Which field rules it out
@@ -261,6 +262,15 @@ pub enum Error {
         sent: Option<u8>,
         /// The session's channel
         session: u8,
+    },
+    /// The AiCfg read holds elements or attributes that `AiCfg` does not
+    /// name. A write would drop them, so none is sent. This is not
+    /// [`Error::AiTrackingUnsupported`]: the camera may track, and the
+    /// switch is still owed
+    #[error("The AiCfg read holds fields this crate cannot write back: {names:?}")]
+    AiCfgUnknownFields {
+        /// The unknown names, as the xml spells them
+        names: Vec<String>,
     },
     /// The AiCfg read after a write differs from the body sent, in a field
     /// the camera does not own

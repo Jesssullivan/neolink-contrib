@@ -1096,10 +1096,12 @@ pub struct StartZoomFocus {
 ///
 /// Every field is optional and kept in the order of the sample, so a camera
 /// that leaves one out reads cleanly and a write sends back what was read.
-/// An element this struct does not name is dropped on a write.
-#[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize, Clone)]
+/// An element or attribute this struct does not name cannot be written back,
+/// so a read records its name in [`AiCfg::unknown_fields`] and
+/// `set_ai_tracking` refuses to write such a body.
+#[derive(PartialEq, Eq, Default, Debug, Serialize, Clone)]
 pub struct AiCfg {
-    /// XML Version
+    /// XML Version. A body without one reads as empty
     #[serde(rename = "@version")]
     pub version: String,
     /// Channel ID
@@ -1149,6 +1151,86 @@ pub struct AiCfg {
     /// Cry detection level, on cameras that have it
     #[serde(rename = "cryDetectLevel", skip_serializing_if = "Option::is_none")]
     pub cry_detect_level: Option<u32>,
+    /// The names of the elements and attributes a read found that this
+    /// struct does not name, in the order read. They are never written, so a
+    /// body with any here would lose them on a write. Empty on a body built
+    /// in code
+    #[serde(skip)]
+    pub unknown_fields: Vec<String>,
+}
+
+/// The names [`AiCfg`] reads, as the xml spells them.
+const AI_CFG_FIELDS: &[&str] = &[
+    "@version",
+    "channelId",
+    "smartTrack",
+    "smartTrackMode",
+    "smartTrackModeAbility",
+    "detectType",
+    "smartTrackType",
+    "smartTrackPt",
+    "smartTrackObjectStopDelay",
+    "smartTrackObjectDisappearDelay",
+    "cryDetectAbility",
+    "cryDetectLevel",
+];
+
+/// Reads [`AiCfg`] by hand, so that a name it does not know is recorded in
+/// `unknown_fields` rather than dropped without a trace.
+impl<'de> Deserialize<'de> for AiCfg {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = AiCfg;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an AiCfg body")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AiCfg, A::Error> {
+                let mut cfg = AiCfg::default();
+                let mut seen: Vec<String> = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if AI_CFG_FIELDS.contains(&key.as_str()) {
+                        if seen.contains(&key) {
+                            return Err(serde::de::Error::custom(format!(
+                                "duplicate AiCfg field {}",
+                                key
+                            )));
+                        }
+                        seen.push(key.clone());
+                    }
+                    match key.as_str() {
+                        "@version" => cfg.version = map.next_value()?,
+                        "channelId" => cfg.channel_id = map.next_value()?,
+                        "smartTrack" => cfg.smart_track = map.next_value()?,
+                        "smartTrackMode" => cfg.smart_track_mode = map.next_value()?,
+                        "smartTrackModeAbility" => {
+                            cfg.smart_track_mode_ability = map.next_value()?
+                        }
+                        "detectType" => cfg.detect_type = map.next_value()?,
+                        "smartTrackType" => cfg.smart_track_type = map.next_value()?,
+                        "smartTrackPt" => cfg.smart_track_pt = map.next_value()?,
+                        "smartTrackObjectStopDelay" => {
+                            cfg.smart_track_object_stop_delay = map.next_value()?
+                        }
+                        "smartTrackObjectDisappearDelay" => {
+                            cfg.smart_track_object_disappear_delay = map.next_value()?
+                        }
+                        "cryDetectAbility" => cfg.cry_detect_ability = map.next_value()?,
+                        "cryDetectLevel" => cfg.cry_detect_level = map.next_value()?,
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                            cfg.unknown_fields.push(key);
+                        }
+                    }
+                }
+                Ok(cfg)
+            }
+        }
+        d.deserialize_struct("AiCfg", AI_CFG_FIELDS, Visit)
+    }
 }
 
 impl AiCfg {
@@ -2113,6 +2195,7 @@ fn test_ai_cfg_sample() {
     assert_eq!(cfg.smart_track_object_stop_delay, Some(20));
     assert_eq!(cfg.smart_track_object_disappear_delay, Some(10));
     assert_eq!(cfg.cry_detect_level, None);
+    assert!(cfg.unknown_fields.is_empty(), "{:?}", cfg.unknown_fields);
 }
 
 #[test]
@@ -2131,6 +2214,7 @@ fn test_ai_cfg_round_trip_keeps_order_and_fields() {
         smart_track_object_disappear_delay: Some(10),
         cry_detect_ability: None,
         cry_detect_level: None,
+        unknown_fields: vec![],
     };
     let xml = BcXml {
         ai_cfg: Some(cfg.clone()),
@@ -2183,6 +2267,45 @@ fn test_ai_cfg_missing_fields_parse() {
     assert!(!cfg.tracking_on());
     assert!(cfg.track_types().is_empty());
     assert_eq!(cfg.cry_detect_level, Some(3));
+    assert_eq!(cfg.unknown_fields, vec!["someFutureField"]);
+}
+
+#[test]
+fn test_ai_cfg_records_unknown_attributes_and_reads_no_version() {
+    let sample = indoc!(
+        r#"<?xml version="1.0" encoding="UTF-8" ?>
+        <body>
+        <AiCfg futureAttr="2">
+        <channelId>0</channelId>
+        <smartTrack>1</smartTrack>
+        </AiCfg>
+        </body>
+        "#
+    );
+    let cfg = BcXml::try_parse(sample.as_bytes())
+        .unwrap()
+        .ai_cfg
+        .expect("AiCfg is parsed");
+    assert_eq!(cfg.version, "");
+    assert_eq!(cfg.smart_track, Some(1));
+    assert_eq!(cfg.unknown_fields, vec!["@futureAttr"]);
+}
+
+#[test]
+fn test_ai_cfg_unknown_fields_are_never_written() {
+    let cfg = AiCfg {
+        version: "1.1".to_string(),
+        channel_id: Some(0),
+        unknown_fields: vec!["someFutureField".to_string()],
+        ..Default::default()
+    };
+    let xml = BcXml {
+        ai_cfg: Some(cfg),
+        ..Default::default()
+    };
+    let text = String::from_utf8(xml.serialize(vec![]).unwrap()).unwrap();
+    assert!(!text.contains("someFutureField"), "{}", text);
+    assert!(!text.contains("unknown"), "{}", text);
 }
 
 #[test]
