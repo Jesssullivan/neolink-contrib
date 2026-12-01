@@ -13,6 +13,7 @@ use tokio_util::sync::CancellationToken;
 use Md5Trunc::*;
 
 mod abilityinfo;
+mod aicfg;
 mod alarm;
 mod battery;
 mod connection;

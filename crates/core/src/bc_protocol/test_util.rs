@@ -1,6 +1,6 @@
 //! Test support for crates that use `neolink_core`, built with the
-//! `test-util` feature and for this crate's own tests. [`FakeCamera`] holds
-//! a logged in [`BcCamera`] on an in-memory connection, so a test needs no
+//! `test-util` feature and for this crate's own tests. [`FakeCamera`] holds a
+//! logged in [`BcCamera`] on an in-memory connection, so a test needs no
 //! camera and no network.
 
 use super::{BcCamera, BcConnSink, BcConnSource, BcConnection, Credentials, ReadKind};

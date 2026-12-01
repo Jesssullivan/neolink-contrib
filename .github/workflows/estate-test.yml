@@ -155,6 +155,45 @@ jobs:
           --require-test siren::tests::siren_subcommand_parses
           --require-test siren::tests::siren_subcommand_needs_a_camera
 
+      # The camera's own auto tracking: message 299 reads AiCfg, message 300
+      # writes it back whole, and the aitrack subcommand reads or switches it.
+      # Each test is named, so a change that renames, gates or ignores one
+      # fails the job.
+      - name: ai_tracking_tests_ran
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 .github/estate-test/cargo_test_summary.py cargo-test.log
+          --require-test bc::xml::test_ai_cfg_sample
+          --require-test bc::xml::test_ai_cfg_round_trip_keeps_order_and_fields
+          --require-test bc::xml::test_ai_cfg_missing_fields_parse
+          --require-test bc::xml::test_ai_cfg_records_unknown_attributes_and_reads_no_version
+          --require-test bc::xml::test_ai_cfg_unknown_fields_are_never_written
+          --require-test bc::xml::test_support_item_auto_track_bit
+          --require-test bc_protocol::aicfg::tests::get_ai_cfg_reads_message_299
+          --require-test bc_protocol::aicfg::tests::get_ai_cfg_on_a_camera_without_it_is_unavailable
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_reads_writes_300_and_reads_back
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_off_keeps_the_track_type
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_class_the_camera_does_not_detect
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_config_without_smart_track
+          --require-test bc_protocol::aicfg::tests::set_ai_cfg_refused_by_the_camera_is_an_error
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_camera_with_no_tracking_ability
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_on_the_pt_body_changes_only_smart_track
+          --require-test bc_protocol::aicfg::tests::a_write_the_camera_ignores_is_a_drift
+          --require-test bc_protocol::aicfg::tests::a_read_back_with_another_field_changed_is_a_drift
+          --require-test bc_protocol::aicfg::tests::drift_leaves_out_the_read_only_fields
+          --require-test bc_protocol::aicfg::tests::set_ai_cfg_refuses_another_channel_or_none
+          --require-test bc_protocol::aicfg::tests::an_off_the_camera_ignores_is_a_drift
+          --require-test bc_protocol::aicfg::tests::an_off_on_a_failed_first_read_is_unavailable_not_unsupported
+          --require-test bc_protocol::aicfg::tests::a_failing_read_after_the_write_is_an_error
+          --require-test bc_protocol::aicfg::tests::an_off_with_no_ability_writes_when_tracking_is_on
+          --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_body_with_unknown_fields
+          --require-test bc_protocol::aicfg::tests::drift_sees_an_unknown_field_in_the_read_back
+          --require-test bc_protocol::aicfg::tests::unknown_names_in_an_error_are_bounded
+          --require-test aitrack::tests::aitrack_subcommand_reads_by_default
+          --require-test aitrack::tests::aitrack_subcommand_switches_with_types
+          --require-test aitrack::tests::aitrack_type_needs_on_or_off
+          --require-test aitrack::tests::aitrack_takes_a_timeout
+
   actionlint:
     name: actionlint
     runs-on: ubuntu-24.04

@@ -111,6 +111,10 @@ pub struct BcXml {
     /// Get the support xml
     #[serde(rename = "Support", skip_serializing_if = "Option::is_none")]
     pub support: Option<Support>,
+    /// The AI config, read by message 299 and written by message 300. It holds
+    /// the camera's own auto tracking settings
+    #[serde(rename = "AiCfg", skip_serializing_if = "Option::is_none")]
+    pub ai_cfg: Option<AiCfg>,
     /// Play a sound
     #[serde(rename = "audioPlayInfo", skip_serializing_if = "Option::is_none")]
     pub audio_play_info: Option<AudioPlayInfo>,
@@ -1212,6 +1216,181 @@ pub struct StartZoomFocus {
     pub move_pos: u32,
 }
 
+/// AiCfg xml: the camera's own auto tracking settings.
+///
+/// Read with message 299 and written back whole with message 300. The field
+/// names come from the dissector sample in `dissector/messages.md`. The write
+/// id and the read, change and write back order follow reolink_aio, the
+/// Baichuan client by starkillerOG, under the MIT licence, which sends the
+/// body it read with only the changed fields edited. No write has been
+/// captured on a camera for this crate.
+///
+/// Every field is optional and kept in the order of the sample, so a camera
+/// that leaves one out reads cleanly and a write sends back what was read.
+/// An element or attribute this struct does not name cannot be written back,
+/// so a read records its name in [`AiCfg::unknown_fields`] and
+/// `set_ai_tracking` refuses to write such a body.
+#[derive(PartialEq, Eq, Default, Debug, Serialize, Clone)]
+pub struct AiCfg {
+    /// XML Version. A body without one reads as empty
+    #[serde(rename = "@version", skip_serializing_if = "String::is_empty")]
+    pub version: String,
+    /// Channel ID
+    #[serde(rename = "channelId", skip_serializing_if = "Option::is_none")]
+    pub channel_id: Option<u8>,
+    /// Auto tracking on, 1, or off, 0
+    #[serde(rename = "smartTrack", skip_serializing_if = "Option::is_none")]
+    pub smart_track: Option<u8>,
+    /// Tracking method. reolink_aio names 2 digital, 3 digital first and
+    /// 4 pan and tilt first. Older firmware uses this field as the on and off
+    /// switch with 0 and 1
+    #[serde(rename = "smartTrackMode", skip_serializing_if = "Option::is_none")]
+    pub smart_track_mode: Option<u8>,
+    /// Bit mask of the methods the camera offers. Read only
+    #[serde(
+        rename = "smartTrackModeAbility",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smart_track_mode_ability: Option<u32>,
+    /// Comma separated classes the camera detects, such as `people,vehicle,dog_cat`.
+    /// Read only
+    #[serde(rename = "detectType", skip_serializing_if = "Option::is_none")]
+    pub detect_type: Option<String>,
+    /// Comma separated classes the camera tracks, such as `people`
+    #[serde(rename = "smartTrackType", skip_serializing_if = "Option::is_none")]
+    pub smart_track_type: Option<String>,
+    /// Observed value 1. Meaning unknown
+    #[serde(rename = "smartTrackPt", skip_serializing_if = "Option::is_none")]
+    pub smart_track_pt: Option<u8>,
+    /// Seconds after the target stops before the camera returns. Observed 20.
+    /// The unit is reported by reolink_aio, not measured
+    #[serde(
+        rename = "smartTrackObjectStopDelay",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smart_track_object_stop_delay: Option<u32>,
+    /// Seconds after the target leaves before the camera returns. Observed 10.
+    /// The unit is reported by reolink_aio, not measured
+    #[serde(
+        rename = "smartTrackObjectDisappearDelay",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub smart_track_object_disappear_delay: Option<u32>,
+    /// Cry detection ability, on cameras that have it. Read only
+    #[serde(rename = "cryDetectAbility", skip_serializing_if = "Option::is_none")]
+    pub cry_detect_ability: Option<String>,
+    /// Cry detection level, on cameras that have it
+    #[serde(rename = "cryDetectLevel", skip_serializing_if = "Option::is_none")]
+    pub cry_detect_level: Option<u32>,
+    /// The names of the elements and attributes a read found that this
+    /// struct does not name, in the order read. They are never written, so a
+    /// body with any here would lose them on a write. Empty on a body built
+    /// in code
+    #[serde(skip)]
+    pub unknown_fields: Vec<String>,
+}
+
+/// The names [`AiCfg`] reads, as the xml spells them.
+const AI_CFG_FIELDS: &[&str] = &[
+    "@version",
+    "channelId",
+    "smartTrack",
+    "smartTrackMode",
+    "smartTrackModeAbility",
+    "detectType",
+    "smartTrackType",
+    "smartTrackPt",
+    "smartTrackObjectStopDelay",
+    "smartTrackObjectDisappearDelay",
+    "cryDetectAbility",
+    "cryDetectLevel",
+];
+
+/// Reads [`AiCfg`] by hand, so that a name it does not know is recorded in
+/// `unknown_fields` rather than dropped without a trace.
+impl<'de> Deserialize<'de> for AiCfg {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Visit;
+        impl<'de> serde::de::Visitor<'de> for Visit {
+            type Value = AiCfg;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an AiCfg body")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<AiCfg, A::Error> {
+                let mut cfg = AiCfg::default();
+                let mut seen: Vec<String> = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    if AI_CFG_FIELDS.contains(&key.as_str()) {
+                        if seen.contains(&key) {
+                            return Err(serde::de::Error::custom(format!(
+                                "duplicate AiCfg field {}",
+                                key
+                            )));
+                        }
+                        seen.push(key.clone());
+                    }
+                    match key.as_str() {
+                        "@version" => cfg.version = map.next_value()?,
+                        "channelId" => cfg.channel_id = map.next_value()?,
+                        "smartTrack" => cfg.smart_track = map.next_value()?,
+                        "smartTrackMode" => cfg.smart_track_mode = map.next_value()?,
+                        "smartTrackModeAbility" => {
+                            cfg.smart_track_mode_ability = map.next_value()?
+                        }
+                        "detectType" => cfg.detect_type = map.next_value()?,
+                        "smartTrackType" => cfg.smart_track_type = map.next_value()?,
+                        "smartTrackPt" => cfg.smart_track_pt = map.next_value()?,
+                        "smartTrackObjectStopDelay" => {
+                            cfg.smart_track_object_stop_delay = map.next_value()?
+                        }
+                        "smartTrackObjectDisappearDelay" => {
+                            cfg.smart_track_object_disappear_delay = map.next_value()?
+                        }
+                        "cryDetectAbility" => cfg.cry_detect_ability = map.next_value()?,
+                        "cryDetectLevel" => cfg.cry_detect_level = map.next_value()?,
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                            cfg.unknown_fields.push(key);
+                        }
+                    }
+                }
+                Ok(cfg)
+            }
+        }
+        d.deserialize_struct("AiCfg", AI_CFG_FIELDS, Visit)
+    }
+}
+
+impl AiCfg {
+    /// True when the camera reports its auto tracking on
+    pub fn tracking_on(&self) -> bool {
+        self.smart_track == Some(1)
+    }
+
+    /// The classes the camera tracks, split on commas
+    pub fn track_types(&self) -> Vec<&str> {
+        split_list(self.smart_track_type.as_deref())
+    }
+
+    /// The classes the camera detects, split on commas
+    pub fn detect_types(&self) -> Vec<&str> {
+        split_list(self.detect_type.as_deref())
+    }
+}
+
+fn split_list(list: Option<&str>) -> Vec<&str> {
+    list.map(|l| {
+        l.split(',')
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .collect()
+    })
+    .unwrap_or_default()
+}
+
 /// Helper for Max, Min, Curr pos of zoom/focus
 #[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
 pub struct HelperPosition {
@@ -1516,6 +1695,21 @@ pub struct SupportItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thumbnail: Option<u32>,
 }
+
+impl SupportItem {
+    /// Whether the channel reports its own auto tracking, or `None` when the
+    /// camera sends no `aitype`.
+    ///
+    /// The flag is bit 7 of `aitype`. That bit position is REPORTED by the
+    /// Baichuan client in reolink_aio, not proven on a camera here. The
+    /// `autoPt` flag is a separate pan and tilt feature and is not read here.
+    pub fn reports_auto_track(&self) -> Option<bool> {
+        self.ai_type.map(|t| (t >> AITYPE_AUTO_TRACK_BIT) & 1 == 1)
+    }
+}
+
+/// Bit of [`SupportItem::ai_type`] that reports auto tracking
+pub const AITYPE_AUTO_TRACK_BIT: u32 = 7;
 
 /// Instruct camera to play an audio alarm, usually this is the siren
 #[derive(PartialEq, Eq, Default, Debug, Deserialize, Serialize)]
@@ -2096,4 +2290,167 @@ fn test_empty_floodlight_status_list() {
         } if version == "1.1" && floodlight_status_list.is_empty() => {}
         _ => panic!(),
     }
+}
+
+#[test]
+fn test_ai_cfg_sample() {
+    let _ = env_logger::builder().is_test(true).try_init();
+    // The sample from dissector/messages.md, message 299.
+    let sample = indoc!(
+        r#"<?xml version="1.0" encoding="UTF-8" ?>
+        <body>
+        <AiCfg version="1.1">
+        <channelId>0</channelId>
+        <smartTrack>0</smartTrack>
+        <smartTrackMode>2</smartTrackMode>
+        <smartTrackModeAbility>14</smartTrackModeAbility>
+        <detectType>people,vehicle,dog_cat</detectType>
+        <smartTrackType>people</smartTrackType>
+        <smartTrackPt>1</smartTrackPt>
+        <smartTrackObjectStopDelay>20</smartTrackObjectStopDelay>
+        <smartTrackObjectDisappearDelay>10</smartTrackObjectDisappearDelay>
+        </AiCfg>
+        </body>
+        "#
+    );
+    let b = BcXml::try_parse(sample.as_bytes()).unwrap();
+    let cfg = b.ai_cfg.expect("AiCfg is parsed");
+    assert_eq!(cfg.version, "1.1");
+    assert_eq!(cfg.channel_id, Some(0));
+    assert!(!cfg.tracking_on());
+    assert_eq!(cfg.smart_track_mode, Some(2));
+    assert_eq!(cfg.smart_track_mode_ability, Some(14));
+    assert_eq!(cfg.detect_types(), vec!["people", "vehicle", "dog_cat"]);
+    assert_eq!(cfg.track_types(), vec!["people"]);
+    assert_eq!(cfg.smart_track_pt, Some(1));
+    assert_eq!(cfg.smart_track_object_stop_delay, Some(20));
+    assert_eq!(cfg.smart_track_object_disappear_delay, Some(10));
+    assert_eq!(cfg.cry_detect_level, None);
+    assert!(cfg.unknown_fields.is_empty(), "{:?}", cfg.unknown_fields);
+}
+
+#[test]
+fn test_ai_cfg_round_trip_keeps_order_and_fields() {
+    let _ = env_logger::builder().is_test(true).try_init();
+    let cfg = AiCfg {
+        version: "1.1".to_string(),
+        channel_id: Some(0),
+        smart_track: Some(1),
+        smart_track_mode: Some(4),
+        smart_track_mode_ability: Some(14),
+        detect_type: Some("people,vehicle".to_string()),
+        smart_track_type: Some("people,vehicle".to_string()),
+        smart_track_pt: Some(1),
+        smart_track_object_stop_delay: Some(20),
+        smart_track_object_disappear_delay: Some(10),
+        cry_detect_ability: None,
+        cry_detect_level: None,
+        unknown_fields: vec![],
+    };
+    let xml = BcXml {
+        ai_cfg: Some(cfg.clone()),
+        ..Default::default()
+    };
+    let bytes = xml.serialize(vec![]).unwrap();
+    let text = String::from_utf8(bytes.clone()).unwrap();
+    let order = [
+        "<channelId>",
+        "<smartTrack>",
+        "<smartTrackMode>",
+        "<smartTrackModeAbility>",
+        "<detectType>",
+        "<smartTrackType>",
+        "<smartTrackPt>",
+        "<smartTrackObjectStopDelay>",
+        "<smartTrackObjectDisappearDelay>",
+    ];
+    let mut at = 0;
+    for tag in order {
+        let found = text[at..]
+            .find(tag)
+            .unwrap_or_else(|| panic!("{} in order", tag));
+        at += found;
+    }
+    assert!(!text.contains("cryDetect"), "absent fields are not sent");
+    let back = BcXml::try_parse(bytes.as_slice()).unwrap();
+    assert_eq!(back.ai_cfg, Some(cfg));
+}
+
+#[test]
+fn test_ai_cfg_missing_fields_parse() {
+    let sample = indoc!(
+        r#"<?xml version="1.0" encoding="UTF-8" ?>
+        <body>
+        <AiCfg version="1.1">
+        <channelId>0</channelId>
+        <cryDetectAbility>1</cryDetectAbility>
+        <cryDetectLevel>3</cryDetectLevel>
+        <someFutureField>7</someFutureField>
+        </AiCfg>
+        </body>
+        "#
+    );
+    let cfg = BcXml::try_parse(sample.as_bytes())
+        .unwrap()
+        .ai_cfg
+        .expect("AiCfg is parsed");
+    assert_eq!(cfg.smart_track, None);
+    assert!(!cfg.tracking_on());
+    assert!(cfg.track_types().is_empty());
+    assert_eq!(cfg.cry_detect_level, Some(3));
+    assert_eq!(cfg.unknown_fields, vec!["someFutureField"]);
+}
+
+#[test]
+fn test_ai_cfg_records_unknown_attributes_and_reads_no_version() {
+    let sample = indoc!(
+        r#"<?xml version="1.0" encoding="UTF-8" ?>
+        <body>
+        <AiCfg futureAttr="2">
+        <channelId>0</channelId>
+        <smartTrack>1</smartTrack>
+        </AiCfg>
+        </body>
+        "#
+    );
+    let cfg = BcXml::try_parse(sample.as_bytes())
+        .unwrap()
+        .ai_cfg
+        .expect("AiCfg is parsed");
+    assert_eq!(cfg.version, "");
+    assert_eq!(cfg.smart_track, Some(1));
+    assert_eq!(cfg.unknown_fields, vec!["@futureAttr"]);
+}
+
+#[test]
+fn test_ai_cfg_unknown_fields_are_never_written() {
+    let cfg = AiCfg {
+        version: "1.1".to_string(),
+        channel_id: Some(0),
+        unknown_fields: vec!["someFutureField".to_string()],
+        ..Default::default()
+    };
+    let xml = BcXml {
+        ai_cfg: Some(cfg),
+        ..Default::default()
+    };
+    let text = String::from_utf8(xml.serialize(vec![]).unwrap()).unwrap();
+    assert!(!text.contains("someFutureField"), "{}", text);
+    assert!(!text.contains("unknown"), "{}", text);
+}
+
+#[test]
+fn test_support_item_auto_track_bit() {
+    // 32503 is the aitype in the dissector Support sample. Bit 7 is set.
+    let item = SupportItem {
+        ai_type: Some(32503),
+        ..Default::default()
+    };
+    assert_eq!(item.reports_auto_track(), Some(true));
+    let item = SupportItem {
+        ai_type: Some(32503 & !(1 << AITYPE_AUTO_TRACK_BIT)),
+        ..Default::default()
+    };
+    assert_eq!(item.reports_auto_track(), Some(false));
+    assert_eq!(SupportItem::default().reports_auto_track(), None);
 }

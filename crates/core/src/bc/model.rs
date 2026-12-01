@@ -108,6 +108,10 @@ pub const MSG_ID_FLOODLIGHT_STATUS_LIST: u32 = 291;
 pub const MSG_ID_GET_ZOOM_FOCUS: u32 = 294;
 /// Used for camera Zoom write
 pub const MSG_ID_SET_ZOOM_FOCUS: u32 = 295;
+/// Read the AI config, which holds the camera's own auto tracking settings
+pub const MSG_ID_GET_AI_CFG: u32 = 299;
+/// Write the AI config. The body is the whole [`AiCfg`](super::xml::AiCfg) as read
+pub const MSG_ID_SET_AI_CFG: u32 = 300;
 /// Get the floodlight task xml
 pub const MSG_ID_FLOODLIGHT_TASKS_READ: u32 = 438;
 

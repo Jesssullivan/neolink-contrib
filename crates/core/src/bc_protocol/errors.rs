@@ -247,6 +247,39 @@ pub enum Error {
     #[error("Thread panicked")]
     JoinError(#[from] std::sync::Arc<tokio::task::JoinError>),
 
+    /// The camera's AiCfg gives no auto tracking to switch: no `smartTrack`
+    /// field, or a `smartTrackModeAbility` that is absent or zero on an on,
+    /// or on an off with `smartTrack` already 0
+    #[error("The camera has no auto tracking to switch: {why}")]
+    AiTrackingUnsupported {
+        /// Which field rules it out
+        why: &'static str,
+    },
+    /// An AiCfg write names another channel than the session's, or none
+    #[error("AiCfg for channel {sent:?} refused on a session for channel {session}")]
+    AiCfgChannelMismatch {
+        /// The channel the body names
+        sent: Option<u8>,
+        /// The session's channel
+        session: u8,
+    },
+    /// The AiCfg read holds elements or attributes that `AiCfg` does not
+    /// name. A write would drop them, so none is sent. This is not
+    /// [`Error::AiTrackingUnsupported`]: the camera may track, and the
+    /// switch is still owed
+    #[error("The AiCfg read holds fields this crate cannot write back: {names:?}")]
+    AiCfgUnknownFields {
+        /// The unknown names, as the xml spells them
+        names: Vec<String>,
+    },
+    /// The AiCfg read after a write differs from the body sent, in a field
+    /// the camera does not own
+    #[error("The AiCfg read back after the write differs in {field}")]
+    AiCfgReadBackDrift {
+        /// The first field that differs
+        field: &'static str,
+    },
+
     /// A generic catch all error
     #[error("Other error: {0}")]
     Other(&'static str),

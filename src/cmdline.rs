@@ -24,6 +24,7 @@ pub enum Command {
     Siren(super::siren::Opt),
     Orientation(super::orientation::Opt),
     Pir(super::pir::Opt),
+    Aitrack(super::aitrack::Opt),
     Ptz(super::ptz::Opt),
     #[cfg(feature = "gstreamer")]
     Talk(super::talk::Opt),
