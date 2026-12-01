@@ -192,6 +192,11 @@ impl Extension {
 /// such as message 26 and 25. A typed struct would drop every element it
 /// does not name, and the camera would then take the write as a change to
 /// those settings. This type keeps them.
+///
+/// What the parse does not keep, none of it in a capture so far: the space
+/// at either end of a text, more than one text segment in an element with
+/// children (the last one is kept and written before the children), a
+/// namespace prefix, and the difference between `<x></x>` and `<x/>`.
 #[derive(Clone, PartialEq, Eq, Default, Debug)]
 pub struct XmlNode {
     /// Attributes, such as `version`, without the `@` serde gives them.

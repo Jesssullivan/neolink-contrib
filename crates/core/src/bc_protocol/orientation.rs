@@ -4,8 +4,15 @@
 //! to 26 holds two elements, `<VideoInput>` and `<InputAdvanceCfg>`, and the
 //! second holds `<mirror>` and `<flip>`, each 0 or 1. A write sends both
 //! elements back whole, with only those two fields changed. The camera turns
-//! the picture before it encodes it, so every stream, still and recording
-//! leaves the camera already turned.
+//! the picture in its ISP, before it encodes it, so its streams and stills
+//! should leave the camera already turned. That is not yet checked on a
+//! bench camera.
+//!
+//! The write carries `<VideoInput>` and `<InputAdvanceCfg>` only, as the
+//! client write in the message 25 capture does. A reply with a third
+//! element beside them would lose it on the way back. No capture shows one.
+//! The write also sends back read-only fields such as `<modeList>`, which
+//! the capture's client leaves out. reolink_aio sends them back too.
 //!
 //! Sources for the ids and the fields:
 //!
@@ -338,11 +345,160 @@ mod tests {
                 }
                 vec![Bc::new_from_meta(reply_meta(request, set_code))]
             }
-            _ => vec![],
+            // Any other message gets a refusal, so a wrong id fails the
+            // test at once instead of waiting for a reply.
+            _ => vec![Bc::new_from_meta(reply_meta(request, 400))],
         })
         .await
         .expect("fake camera");
         Isp { cam, writes }
+    }
+
+    /// The message 26 reply in `dissector/messages.md`, verbatim.
+    const CAPTURE_26: &str = r#"<?xml version="1.0" encoding="UTF-8" ?>
+<body>
+<VideoInput version="1.1">
+<channelId>0</channelId>
+<bright>128</bright>
+<contrast>128</contrast>
+<saturation>128</saturation>
+<hue>128</hue>
+<sharpen>128</sharpen>
+</VideoInput>
+<InputAdvanceCfg version="1.1">
+<channelId>0</channelId>
+<digitalChannel>1</digitalChannel>
+<PowerLineFrequency>
+<mode>50hz</mode>
+<enable>0</enable>
+</PowerLineFrequency>
+<Exposure>
+<mode>auto</mode>
+<Gainctl>
+<defMin>1</defMin>
+<defMax>100</defMax>
+<curMin>1</curMin>
+<curMax>62</curMax>
+</Gainctl>
+<Shutterctl>
+<defMin>0</defMin>
+<defMax>125</defMax>
+<curMin>0</curMin>
+<curMax>125</curMax>
+</Shutterctl>
+<shutterLevel>1/30</shutterLevel>
+<gainLevel>50</gainLevel>
+</Exposure>
+<Scene>
+<mode>auto</mode>
+<modeList>auto, manual</modeList>
+<Redgain>
+<min>0</min>
+<max>255</max>
+<cur>128</cur>
+</Redgain>
+<Bluegain>
+<min>0</min>
+<max>255</max>
+<cur>128</cur>
+</Bluegain>
+</Scene>
+<DayNight>
+<mode>auto</mode>
+<IrcutMode>ir</IrcutMode>
+<Threshold>medium</Threshold>
+</DayNight>
+<BLC>
+<enable>0</enable>
+<mode>backLight</mode>
+<backlight>
+<min>0</min>
+<max>255</max>
+<cur>128</cur>
+</backlight>
+<dynamicrange>
+<min>0</min>
+<max>255</max>
+<cur>128</cur>
+</dynamicrange>
+</BLC>
+<mirror>0</mirror>
+<flip>0</flip>
+<Iris>
+<enable>0</enable>
+<state>success</state>
+<focusAutoiris>0</focusAutoiris>
+</Iris>
+<nr3d>
+<value>high</value>
+<enable>1</enable>
+</nr3d>
+</InputAdvanceCfg>
+</body>
+"#;
+
+    /// The capture parses, and writes back byte for byte, past the XML
+    /// declaration and with the line breaks between elements dropped.
+    #[test]
+    fn the_capture_writes_back_byte_for_byte() {
+        let xml = parse(CAPTURE_26);
+        let cfg = xml.input_advance_cfg.as_ref().expect("InputAdvanceCfg");
+        assert_eq!(
+            Orientation::from_cfg(cfg).unwrap(),
+            Orientation {
+                flip: false,
+                mirror: false
+            }
+        );
+        let wire = xml.serialize(vec![]).expect("serializes");
+        let written = String::from_utf8(wire).expect("utf-8");
+        let body = |s: &str| {
+            let at = s.find("<body>").expect("a body");
+            s[at..].replace('\n', "")
+        };
+        assert_eq!(body(&written), body(CAPTURE_26));
+    }
+
+    /// Edge cases the captures do not hold: an empty element, an attribute
+    /// with text, a repeated name and text that needs escaping.
+    #[test]
+    fn xml_node_keeps_the_edge_cases() {
+        let body = r#"<?xml version="1.0" encoding="UTF-8" ?>
+<body>
+<InputAdvanceCfg version="1.1">
+<empty/>
+<withAttr unit="ms">40</withAttr>
+<item>1</item>
+<other>x</other>
+<item>2</item>
+<escaped>a &amp; b &lt;c&gt;</escaped>
+</InputAdvanceCfg>
+</body>
+"#;
+        let xml = parse(body);
+        let cfg = xml.input_advance_cfg.as_ref().unwrap();
+        let names: Vec<&str> = cfg.children.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            ["empty", "withAttr", "item", "other", "item", "escaped"]
+        );
+        assert_eq!(cfg.child("empty"), Some(&XmlNode::default()));
+        let with_attr = cfg.child("withAttr").unwrap();
+        assert_eq!(
+            with_attr.attributes,
+            vec![("unit".to_string(), "ms".to_string())]
+        );
+        assert_eq!(with_attr.text.as_deref(), Some("40"));
+        assert_eq!(cfg.child_text("escaped"), Some("a & b <c>"));
+        let written = String::from_utf8(xml.serialize(vec![]).unwrap()).unwrap();
+        assert!(
+            written.ends_with(
+                r#"<body><InputAdvanceCfg version="1.1"><empty/><withAttr unit="ms">40</withAttr><item>1</item><other>x</other><item>2</item><escaped>a &amp; b &lt;c&gt;</escaped></InputAdvanceCfg></body>"#
+            ),
+            "{}",
+            written
+        );
+        assert_eq!(parse(&written), xml);
     }
 
     #[test]

@@ -4,9 +4,9 @@
 /// This module handles the orientation subcommand
 ///
 /// The subcommand reads or sets the flip and mirror of the picture in the
-/// camera, with messages 26 and 25. The camera turns the picture before it
-/// encodes it, so every stream leaves the camera turned. After a set it reads
-/// the settings again and prints what the camera reports.
+/// camera, with messages 26 and 25. The camera turns the picture in its ISP,
+/// before it encodes it. After a set it reads the settings again and prints
+/// what the camera reports.
 ///
 /// # Usage
 ///
