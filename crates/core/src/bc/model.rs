@@ -28,6 +28,12 @@ pub const MSG_ID_PTZ_CONTROL: u32 = 18;
 pub const MSG_ID_PTZ_CONTROL_PRESET: u32 = 19;
 /// Reboot messages have this ID
 pub const MSG_ID_REBOOT: u32 = 23;
+/// Write the `<VideoInput>` and `<InputAdvanceCfg>` image settings, mirror
+/// and flip among them. See `dissector/messages.md`, message 25
+pub const MSG_ID_SET_VIDEO_INPUT: u32 = 25;
+/// Read the `<VideoInput>` and `<InputAdvanceCfg>` image settings, mirror
+/// and flip among them. See `dissector/messages.md`, message 26
+pub const MSG_ID_GET_VIDEO_INPUT: u32 = 26;
 /// Request motion detection messages
 pub const MSG_ID_MOTION_REQUEST: u32 = 31;
 /// Motion detection messages

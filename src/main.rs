@@ -43,6 +43,7 @@ mod config;
 #[cfg(feature = "gstreamer")]
 mod image;
 mod mqtt;
+mod orientation;
 mod pir;
 mod ptz;
 mod reboot;
@@ -117,6 +118,9 @@ async fn main() -> Result<()> {
         }
         Some(Command::Siren(opts)) => {
             siren::main(opts, neo_reactor.clone()).await?;
+        }
+        Some(Command::Orientation(opts)) => {
+            orientation::main(opts, neo_reactor.clone()).await?;
         }
         Some(Command::Pir(opts)) => {
             pir::main(opts, neo_reactor.clone()).await?;

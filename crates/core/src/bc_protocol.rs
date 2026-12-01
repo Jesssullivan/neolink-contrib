@@ -26,6 +26,7 @@ mod link;
 mod login;
 mod logout;
 mod motion;
+mod orientation;
 mod ping;
 mod pirstate;
 mod ptz;
@@ -39,7 +40,7 @@ mod stream;
 mod stream_info;
 mod support;
 mod talk;
-#[cfg(feature = "test-util")]
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_util;
 mod time;
 mod uid;
@@ -53,6 +54,7 @@ pub use errors::Error;
 pub use ledstate::LightState;
 pub use login::MaxEncryption;
 pub use motion::{MotionData, MotionStatus};
+pub use orientation::Orientation;
 pub use pirstate::PirState;
 pub use ptz::Direction;
 pub use pushinfo::PhoneType;

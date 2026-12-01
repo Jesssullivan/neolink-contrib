@@ -141,6 +141,16 @@ pub struct BcXml {
     /// Read and write users
     #[serde(rename = "UserList", skip_serializing_if = "Option::is_none")]
     pub user_list: Option<UserList>,
+    /// Picture settings (bright, contrast and others), read with message 26
+    /// and written back whole with message 25. Kept as the camera sent it,
+    /// so a write changes no field this crate does not know.
+    #[serde(rename = "VideoInput", skip_serializing_if = "Option::is_none")]
+    pub video_input: Option<XmlNode>,
+    /// The ISP settings, `mirror` and `flip` among them, read with message
+    /// 26 and written back whole with message 25. Kept as the camera sent
+    /// it. It must stay after `video_input`, the order the camera uses.
+    #[serde(rename = "InputAdvanceCfg", skip_serializing_if = "Option::is_none")]
+    pub input_advance_cfg: Option<XmlNode>,
 }
 
 impl BcXml {
@@ -172,6 +182,122 @@ impl Extension {
             .expect("Should be able to serialise a basic xml declaration");
         writer.write_serializable("Extension", &self)?;
         Ok(w)
+    }
+}
+
+/// One XML element kept whole: its attributes, its text and its child
+/// elements, each in the order the camera sent them.
+///
+/// It is for a message that is read, changed in one field and written back,
+/// such as message 26 and 25. A typed struct would drop every element it
+/// does not name, and the camera would then take the write as a change to
+/// those settings. This type keeps them.
+#[derive(Clone, PartialEq, Eq, Default, Debug)]
+pub struct XmlNode {
+    /// Attributes, such as `version`, without the `@` serde gives them.
+    pub attributes: Vec<(String, String)>,
+    /// The text of the element, when it has any.
+    pub text: Option<String>,
+    /// Child elements by name, in document order. A name may repeat.
+    pub children: Vec<(String, XmlNode)>,
+}
+
+impl XmlNode {
+    /// The first child named `name`.
+    pub fn child(&self, name: &str) -> Option<&XmlNode> {
+        self.children
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, node)| node)
+    }
+
+    /// The first child named `name`, to change.
+    pub fn child_mut(&mut self, name: &str) -> Option<&mut XmlNode> {
+        self.children
+            .iter_mut()
+            .find(|(n, _)| n == name)
+            .map(|(_, node)| node)
+    }
+
+    /// The text of the first child named `name`.
+    pub fn child_text(&self, name: &str) -> Option<&str> {
+        self.child(name).and_then(|c| c.text.as_deref())
+    }
+}
+
+impl Serialize for XmlNode {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        // A leaf with no attribute is written as text, `<name>text</name>`,
+        // or `<name/>` when it is empty.
+        if self.attributes.is_empty() && self.children.is_empty() {
+            return serializer.serialize_str(self.text.as_deref().unwrap_or(""));
+        }
+        let mut map = serializer.serialize_map(None)?;
+        // quick-xml writes a key that starts with `@` as an attribute. They
+        // go first, so they land in the start tag.
+        for (name, value) in &self.attributes {
+            map.serialize_entry(&format!("@{name}"), value)?;
+        }
+        if let Some(text) = &self.text {
+            map.serialize_entry("$text", text)?;
+        }
+        for (name, child) in &self.children {
+            map.serialize_entry(name, child)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for XmlNode {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct NodeVisitor;
+        impl<'de> serde::de::Visitor<'de> for NodeVisitor {
+            type Value = XmlNode;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an XML element")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<XmlNode, E> {
+                Ok(XmlNode {
+                    text: Some(v.to_string()),
+                    ..Default::default()
+                })
+            }
+
+            fn visit_string<E: serde::de::Error>(self, v: String) -> Result<XmlNode, E> {
+                Ok(XmlNode {
+                    text: Some(v),
+                    ..Default::default()
+                })
+            }
+
+            fn visit_unit<E: serde::de::Error>(self) -> Result<XmlNode, E> {
+                Ok(XmlNode::default())
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<XmlNode, A::Error> {
+                let mut node = XmlNode::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    if let Some(attribute) = key.strip_prefix('@') {
+                        let value: String = map.next_value()?;
+                        node.attributes.push((attribute.to_string(), value));
+                    } else if key == "$text" {
+                        let value: String = map.next_value()?;
+                        node.text = Some(value);
+                    } else {
+                        let child: XmlNode = map.next_value()?;
+                        node.children.push((key, child));
+                    }
+                }
+                Ok(node)
+            }
+        }
+        deserializer.deserialize_any(NodeVisitor)
     }
 }
 
