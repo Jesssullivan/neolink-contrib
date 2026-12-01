@@ -189,7 +189,7 @@ impl BcCamera {
         }
         if !cfg.unknown_fields.is_empty() {
             return Err(Error::AiCfgUnknownFields {
-                names: cfg.unknown_fields.clone(),
+                names: bounded_names(&cfg.unknown_fields),
             });
         }
         cfg.smart_track = Some(u8::from(on));
@@ -234,6 +234,34 @@ pub(crate) fn drift(sent: &AiCfg, back: &AiCfg) -> Option<&'static str> {
         ("unknown field", sent.unknown_fields == back.unknown_fields),
     ];
     fields.iter().find(|(_, same)| !same).map(|(name, _)| *name)
+}
+
+/// At most this many unknown names go into an error, each cut to
+/// [`NAME_CHARS`] characters, so a log never carries much camera text.
+const MAX_NAMES: usize = 8;
+/// The longest unknown name an error keeps.
+const NAME_CHARS: usize = 32;
+
+/// The unknown names an error reports: at most [`MAX_NAMES`], each cut to
+/// [`NAME_CHARS`] characters, with any character other than an ASCII letter,
+/// digit, `@`, `$`, `_` or `-` replaced by `?`.
+fn bounded_names(names: &[String]) -> Vec<String> {
+    names
+        .iter()
+        .take(MAX_NAMES)
+        .map(|n| {
+            n.chars()
+                .take(NAME_CHARS)
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || matches!(c, '@' | '$' | '_' | '-') {
+                        c
+                    } else {
+                        '?'
+                    }
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -674,5 +702,15 @@ mod tests {
         let mut back = pt_read();
         back.unknown_fields = vec!["someFutureField".to_string()];
         assert_eq!(drift(&pt_read(), &back), Some("unknown field"));
+    }
+
+    #[test]
+    fn unknown_names_in_an_error_are_bounded() {
+        let many: Vec<String> = (0..20).map(|i| format!("f{i}")).collect();
+        assert_eq!(bounded_names(&many).len(), MAX_NAMES);
+        let long = vec!["a".repeat(100), "bad name<>".to_string()];
+        let b = bounded_names(&long);
+        assert_eq!(b[0].len(), NAME_CHARS);
+        assert_eq!(b[1], "bad?name??");
     }
 }

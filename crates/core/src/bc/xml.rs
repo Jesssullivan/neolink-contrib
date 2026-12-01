@@ -1102,7 +1102,7 @@ pub struct StartZoomFocus {
 #[derive(PartialEq, Eq, Default, Debug, Serialize, Clone)]
 pub struct AiCfg {
     /// XML Version. A body without one reads as empty
-    #[serde(rename = "@version")]
+    #[serde(rename = "@version", skip_serializing_if = "String::is_empty")]
     pub version: String,
     /// Channel ID
     #[serde(rename = "channelId", skip_serializing_if = "Option::is_none")]

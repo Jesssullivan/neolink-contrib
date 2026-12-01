@@ -188,6 +188,7 @@ jobs:
           --require-test bc_protocol::aicfg::tests::an_off_with_no_ability_writes_when_tracking_is_on
           --require-test bc_protocol::aicfg::tests::set_ai_tracking_refuses_a_body_with_unknown_fields
           --require-test bc_protocol::aicfg::tests::drift_sees_an_unknown_field_in_the_read_back
+          --require-test bc_protocol::aicfg::tests::unknown_names_in_an_error_are_bounded
           --require-test aitrack::tests::aitrack_subcommand_reads_by_default
           --require-test aitrack::tests::aitrack_subcommand_switches_with_types
           --require-test aitrack::tests::aitrack_type_needs_on_or_off
