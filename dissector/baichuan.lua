@@ -196,6 +196,7 @@ local message_types = {
   [294]="<StartZoomFocus> (read)",
   [295]="<StartZoomFocus> (write)",
   [299]="<AiCfg>",
+  [300]="<AiCfg> (write)",
   [319]="<timelapseCfg>",
   [342]="<AiDetectCfg>",
 }
