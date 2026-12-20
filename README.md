@@ -1,5 +1,11 @@
 # Neolink
 
+> This is the `penguincam` fork of neolink. It adds RTSP, alarm and camera
+> clock fixes on top of upstream `master`. [FORK.md](FORK.md) lists each
+> change, its date and how the fork tracks upstream. The rest of this README
+> is upstream's text. This fork changed only its `update_time` entry and its
+> RTSP audio codec section.
+
 ![CI](https://github.com/QuantumEntangledAndy/neolink/workflows/CI/badge.svg)
 [![dependency status](https://deps.rs/repo/github/QuantumEntangledAndy/neolink/status.svg)](https://deps.rs/repo/github/QuantumEntangledAndy/neolink)
 

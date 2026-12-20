@@ -5,6 +5,26 @@ This repository is a fork of
 The `penguincam` branch carries a short series of commits on top of upstream
 `master`. The README describes neolink itself. This file covers only the fork.
 
+## Modification notice
+
+This is a modified version of neolink. The `penguincam` branch changes
+upstream `master` at commit `6e05e78`. The changes were made on November 14
+and 15, 2026. This file was last updated on December 20, 2026.
+
+| Files changed | What changed |
+|---|---|
+| `src/rtsp/factory.rs`, `src/rtsp/gst/factory.rs`, `src/rtsp/gst/server.rs`, `src/rtsp/mod.rs`, `src/common/instance/gst.rs` | RTSP stability, timing and the audio codec |
+| `src/rtsp/audio_tests.rs` | new file: tests for the audio codec |
+| `src/config.rs`, `sample_config.toml`, `README.md` | the `audio_codec` key, and the `update_time` text |
+| `src/common/camthread.rs` | `update_time = false` never writes the camera clock |
+| `crates/core/src/bc_protocol/alarm.rs`, `crates/core/src/bc_protocol/motion.rs`, `crates/core/src/bc_protocol.rs`, `crates/core/src/bc/xml.rs` | new file `alarm.rs`: raw alarm events, and the alarm subscription order |
+| `crates/core/src/bc_protocol/connection/bcconn.rs`, `crates/core/src/bc_protocol/connection/discovery.rs` | the poller on a clean close, and one tid per discovery request |
+| `crates/core/src/bc_protocol/test_util.rs`, `crates/core/Cargo.toml`, `Cargo.toml` | new file `test_util.rs`: the `test-util` feature, and Cargo resolver 2 |
+| `.github/workflows/build.yml` | the CI runner list and the release action |
+| `FORK.md`, `.tinyland/foreign-authors` | new files: these notes, and the list of commits written by another author |
+
+`git log master..penguincam` gives the date and the reason of each change.
+
 ## What this fork adds
 
 | Area | Change |
